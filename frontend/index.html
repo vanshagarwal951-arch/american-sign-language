@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-Time ASL Recognition System</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg-1: #0b1d26;
+        --bg-2: #183843;
+        --panel: rgba(255, 255, 255, 0.08);
+        --panel-border: rgba(255, 255, 255, 0.2);
+        --text: #edf6f9;
+        --muted: #c8dce2;
+        --accent: #ffb703;
+        --accent-2: #00b4d8;
+        --danger: #ef476f;
+        --ok: #7bd389;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Manrope", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at 20% 20%, rgba(0, 180, 216, 0.24), transparent 42%),
+          radial-gradient(circle at 80% 0%, rgba(255, 183, 3, 0.16), transparent 32%),
+          linear-gradient(120deg, var(--bg-1), var(--bg-2));
+        padding: 24px;
+      }
+
+      .shell {
+        max-width: 1100px;
+        margin: 0 auto;
+      }
+
+      h1 {
+        font-family: "Space Grotesk", sans-serif;
+        font-size: clamp(1.4rem, 2.5vw, 2.1rem);
+        margin: 0 0 8px;
+      }
+
+      .subtitle {
+        margin: 0 0 20px;
+        color: var(--muted);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr;
+        gap: 18px;
+      }
+
+      .card {
+        border: 1px solid var(--panel-border);
+        background: var(--panel);
+        border-radius: 18px;
+        padding: 18px;
+        backdrop-filter: blur(12px);
+      }
+
+      video {
+        width: 100%;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: #020b0f;
+        min-height: 280px;
+      }
+
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+
+      button {
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 14px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+      }
+
+      .primary {
+        background: var(--accent);
+        color: #0d1b23;
+      }
+
+      .secondary {
+        background: var(--accent-2);
+        color: #07222a;
+      }
+
+      .danger {
+        background: var(--danger);
+        color: #fff;
+      }
+
+      .muted {
+        background: rgba(255, 255, 255, 0.14);
+        color: var(--text);
+      }
+
+      .metric {
+        margin: 8px 0;
+        font-size: 0.98rem;
+        color: var(--muted);
+      }
+
+      .metric strong {
+        color: var(--text);
+        font-size: 1.25rem;
+        margin-left: 6px;
+      }
+
+      .sentence-box {
+        margin-top: 12px;
+        min-height: 64px;
+        border: 1px dashed rgba(255, 255, 255, 0.25);
+        border-radius: 12px;
+        padding: 12px;
+        background: rgba(2, 11, 15, 0.35);
+        font-size: 1.1rem;
+      }
+
+      .status {
+        margin-top: 12px;
+        font-size: 0.95rem;
+        color: var(--muted);
+      }
+
+      .status.ok {
+        color: var(--ok);
+      }
+
+      .status.error {
+        color: #ff8fa3;
+      }
+
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        body {
+          padding: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <h1>Real-Time American Sign Language Recognition</h1>
+      <p class="subtitle">
+        Webcam landmark detection + neural network inference + sentence builder + Python text-to-speech.
+      </p>
+
+      <section class="grid">
+        <article class="card">
+          <video id="video" autoplay playsinline muted></video>
+          <canvas id="captureCanvas" width="640" height="480" hidden></canvas>
+          <div class="row">
+            <button id="startBtn" class="primary">Start Detection</button>
+            <button id="stopBtn" class="muted">Stop</button>
+          </div>
+          <p class="status" id="status">Waiting to start webcam detection.</p>
+        </article>
+
+        <article class="card">
+          <p class="metric">Predicted Letter <strong id="predictedLetter">--</strong></p>
+          <p class="metric">Confidence <strong id="confidence">0.0%</strong></p>
+          <p class="metric">Current Word <strong id="currentWord">--</strong></p>
+
+          <div class="sentence-box" id="sentenceOutput">--</div>
+
+          <div class="row">
+            <button id="addLetterBtn" class="secondary">Add Letter</button>
+            <button id="spaceBtn" class="muted">Space</button>
+            <button id="backspaceBtn" class="muted">Backspace</button>
+            <button id="clearBtn" class="danger">Clear</button>
+            <button id="speakBtn" class="primary">Speak</button>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script>
+      const API_BASE =
+        location.protocol === "http:" || location.protocol === "https:"
+          ? `${location.protocol}//${location.host}`
+          : "http://127.0.0.1:8000";
+
+      const sessionId =
+        localStorage.getItem("aslSessionId") ||
+        (window.crypto?.randomUUID ? window.crypto.randomUUID() : `session-${Date.now()}`);
+      localStorage.setItem("aslSessionId", sessionId);
+
+      const video = document.getElementById("video");
+      const captureCanvas = document.getElementById("captureCanvas");
+      const statusEl = document.getElementById("status");
+      const predictedLetterEl = document.getElementById("predictedLetter");
+      const confidenceEl = document.getElementById("confidence");
+      const sentenceEl = document.getElementById("sentenceOutput");
+      const currentWordEl = document.getElementById("currentWord");
+
+      const startBtn = document.getElementById("startBtn");
+      const stopBtn = document.getElementById("stopBtn");
+      const addLetterBtn = document.getElementById("addLetterBtn");
+      const spaceBtn = document.getElementById("spaceBtn");
+      const backspaceBtn = document.getElementById("backspaceBtn");
+      const clearBtn = document.getElementById("clearBtn");
+      const speakBtn = document.getElementById("speakBtn");
+
+      let mediaStream = null;
+      let detectionTimer = null;
+      let currentPrediction = null;
+      let lastSentence = "";
+      let handsDetector = null;
+      let detectorReady = false;
+      let latestFeatures = null;
+      let predictionInFlight = false;
+
+      // Auto-append tracking variables
+      let stablePrediction = null;
+      let stableStartTime = 0;
+
+      function setStatus(message, type = "normal") {
+        statusEl.textContent = message;
+        statusEl.className = "status";
+        if (type === "ok") statusEl.classList.add("ok");
+        if (type === "error") statusEl.classList.add("error");
+      }
+
+      function updateSentenceUi(sentence) {
+        lastSentence = sentence || "";
+        sentenceEl.textContent = lastSentence || "--";
+        const parts = lastSentence.trim().split(/\s+/).filter(Boolean);
+        currentWordEl.textContent = parts.length ? parts[parts.length - 1] : "--";
+      }
+
+      function normalizeLandmarks(landmarks) {
+        if (!landmarks || landmarks.length !== 21) return null;
+
+        const centered = landmarks.map((point) => ({
+          x: point.x - landmarks[0].x,
+          y: point.y - landmarks[0].y,
+          z: point.z - landmarks[0].z,
+        }));
+
+        let scale = 0;
+        for (const point of centered) {
+          scale = Math.max(scale, Math.hypot(point.x, point.y));
+        }
+
+        if (scale < 1e-6) {
+          for (const point of centered) {
+            scale = Math.max(scale, Math.hypot(point.x, point.y, point.z));
+          }
+        }
+
+        if (scale < 1e-6) return null;
+
+        return centered.flatMap((point) => [point.x / scale, point.y / scale, point.z / scale]);
+      }
+
+      async function ensureDetector() {
+        if (detectorReady) return;
+        if (!window.Hands) {
+          throw new Error("Browser hand detector failed to load.");
+        }
+
+        handsDetector = new window.Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+        });
+        handsDetector.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.6,
+        });
+        handsDetector.onResults((results) => {
+          if (results.multiHandLandmarks?.length) {
+            latestFeatures = normalizeLandmarks(results.multiHandLandmarks[0]);
+          } else {
+            latestFeatures = null;
+          }
+        });
+
+        detectorReady = true;
+      }
+
+      async function syncSentence() {
+        try {
+          const res = await fetch(`${API_BASE}/sentence/${sessionId}`);
+          if (!res.ok) throw new Error("Sentence sync failed.");
+          const data = await res.json();
+          updateSentenceUi(data.sentence);
+        } catch (err) {
+          setStatus(`Sentence sync error: ${err.message}`, "error");
+        }
+      }
+
+      async function sentenceAction(action, letter = null) {
+        const payload = { session_id: sessionId, action };
+        if (letter) payload.letter = letter;
+
+        const res = await fetch(`${API_BASE}/sentence/action`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Sentence action failed.");
+        updateSentenceUi(data.sentence);
+        return data;
+      }
+
+      async function startDetection() {
+        if (mediaStream) return;
+        try {
+          await ensureDetector();
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: 640, height: 480 },
+            audio: false,
+          });
+          video.srcObject = mediaStream;
+          await video.play();
+          setStatus("Webcam active. Predictions are streaming.", "ok");
+
+          detectionTimer = window.setInterval(runPrediction, 250);
+        } catch (err) {
+          setStatus(`Unable to start webcam: ${err.message}`, "error");
+        }
+      }
+
+      function stopDetection() {
+        if (detectionTimer) {
+          clearInterval(detectionTimer);
+          detectionTimer = null;
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((track) => track.stop());
+          mediaStream = null;
+        }
+        video.srcObject = null;
+        setStatus("Webcam stopped.");
+      }
+
+      async function runPrediction() {
+        if (!mediaStream || predictionInFlight) return;
+        predictionInFlight = true;
+        try {
+          await handsDetector.send({ image: video });
+
+          if (!latestFeatures) {
+            currentPrediction = null;
+            stablePrediction = null;
+            predictedLetterEl.textContent = "--";
+            confidenceEl.textContent = "0.0%";
+            setStatus("No hand detected. Keep one hand fully visible in the frame.");
+            return;
+          }
+
+          const res = await fetch(`${API_BASE}/predict`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ features: latestFeatures }),
+          });
+          const data = await res.json();
+
+          if (!res.ok) throw new Error(data.detail || "Prediction request failed.");
+          const shownLetter = data.predicted_letter || data.top_letter || "--";
+
+          predictedLetterEl.textContent = shownLetter;
+          confidenceEl.textContent = `${(data.confidence * 100).toFixed(1)}%`;
+          currentPrediction = data.predicted_letter || null;
+
+          if (currentPrediction) {
+            const now = Date.now();
+            if (currentPrediction === stablePrediction) {
+              const timeHeld = now - stableStartTime;
+              if (timeHeld >= 2000) {
+                try {
+                  await sentenceAction("append", currentPrediction);
+                  setStatus(`Auto-added letter '${currentPrediction}'!`, "ok");
+                  stableStartTime = now; // reset timer to require another 2s for duplicate
+                } catch (err) {
+                  setStatus(err.message, "error");
+                }
+              } else {
+                const timeLeft = Math.ceil((2000 - timeHeld) / 1000);
+                setStatus(`Holding '${currentPrediction}'... ${timeLeft}s`, "ok");
+              }
+            } else {
+              stablePrediction = currentPrediction;
+              stableStartTime = now;
+              setStatus(`Detected '${currentPrediction}'. Hold to add...`, "ok");
+            }
+          } else {
+            stablePrediction = null;
+            if (data.hand_detected) {
+              setStatus("Hand detected. Waiting for full confidence...", "ok");
+            } else {
+              setStatus("No hand detected in frame.");
+            }
+          }
+        } catch (err) {
+          setStatus(`Prediction error: ${err.message}`, "error");
+        } finally {
+          predictionInFlight = false;
+        }
+      }
+
+      startBtn.addEventListener("click", startDetection);
+      stopBtn.addEventListener("click", stopDetection);
+
+      addLetterBtn.addEventListener("click", async () => {
+        if (!currentPrediction) {
+          setStatus("No stable prediction to append yet.", "error");
+          return;
+        }
+        try {
+          await sentenceAction("append", currentPrediction);
+          setStatus(`Added letter '${currentPrediction}'.`, "ok");
+        } catch (err) {
+          setStatus(err.message, "error");
+        }
+      });
+
+      spaceBtn.addEventListener("click", async () => {
+        try {
+          await sentenceAction("space");
+          setStatus("Space added.", "ok");
+        } catch (err) {
+          setStatus(err.message, "error");
+        }
+      });
+
+      backspaceBtn.addEventListener("click", async () => {
+        try {
+          await sentenceAction("backspace");
+          setStatus("Deleted last character.", "ok");
+        } catch (err) {
+          setStatus(err.message, "error");
+        }
+      });
+
+      clearBtn.addEventListener("click", async () => {
+        try {
+          await sentenceAction("clear");
+          setStatus("Sentence cleared.", "ok");
+        } catch (err) {
+          setStatus(err.message, "error");
+        }
+      });
+
+      speakBtn.addEventListener("click", async () => {
+        try {
+          const response = await sentenceAction("speak");
+          if (response.spoken) {
+            setStatus("Speaking sentence with Python TTS.", "ok");
+          } else {
+            setStatus("TTS unavailable or sentence empty.", "error");
+          }
+        } catch (err) {
+          setStatus(err.message, "error");
+        }
+      });
+
+      window.addEventListener("beforeunload", stopDetection);
+      syncSentence();
+    </script>
+  </body>
+</html>
